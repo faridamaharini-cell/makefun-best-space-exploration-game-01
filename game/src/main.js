@@ -1,0 +1,258 @@
+// main.js — the game loop. Wires sector, ship, physics, render, HUD,
+// input, audio and the demo autopilot into one running game: thrust
+// between sites, scan to reveal them, harvest what they hold, sell at
+// Kestrel's Rest, and finish the survey at The Long Night.
+import { buildBackdrop, FLARE_LENGTH, FLARE_PERIOD, HAZARDS, SITES } from "./sector.js";
+import { createShip, fireScan, harvestTick, nearestSite, refuelTick, repairTick, sellCargo, burnFuel, SCAN_RANGE, HARVEST_RANGE } from "./ship.js";
+import { collideSites, hazardTick, stepShip } from "./physics.js";
+import { createCamera, drawWorld, followCamera } from "./render.js";
+import { addLog, allObjectivesDone, buildObjectives, hideBanner, showBanner, showToast, updateHud } from "./hud.js";
+import { bindInput, createInput } from "./input.js";
+import { createAudio, playDamage, playDiscovery, playDock, playHarvest, playScan, playThrust, playWin, toggleMute } from "./audio.js";
+import { applyDemo, createDemo } from "./demo.js";
+
+const view = document.getElementById("view");
+const ctx = view.getContext("2d");
+const params = new URLSearchParams(location.search);
+const DEMO_T = params.has("demo") ? Math.max(0, Number(params.get("t") || 0)) : null;
+const DEMO_MODE = params.get("demo") === "survey" && DEMO_T !== null;
+
+function freshSites() {
+  return SITES.map((s) => ({ ...s, remaining: s.yield || 0, depleted: false }));
+}
+
+function newGame() {
+  const ship = createShip();
+  return {
+    ship,
+    sites: freshSites(),
+    hazards: HAZARDS,
+    backdrop: buildBackdrop(),
+    surveyed: new Set(),
+    log: [],
+    elapsed: 0,
+    phase: "playing",       // playing | won | lost
+    flareActive: false,
+    flareTimer: FLARE_PERIOD,
+    won: false,
+    damageFlash: 0,
+  };
+}
+
+let game = newGame();
+const cam = createCamera(view);
+const input = createInput();
+const audio = createAudio();
+const demo = createDemo();
+let bigMap = false;
+let lastHarvestSound = 0;
+let lastThrustSound = 0;
+
+buildObjectives();
+if (!DEMO_MODE) {
+  // In demo mode the autopilot writes these same two lines on its own
+  // clock; adding them here would print each one twice.
+  addLog(game, "Survey started. Sector Kestrel-7, nine sites on the chart.", "");
+  addLog(game, "Kestrel's Rest behind us. Fuel full, hold empty, charts blank.", "");
+}
+updateHud(game);
+
+function restart() {
+  game = newGame();
+  demo.logIndex = 0;
+  demo.appliedScans.clear();
+  hideBanner();
+  addLog(game, "Survey restarted. Sector Kestrel-7, nine sites on the chart.", "");
+  updateHud(game);
+}
+
+function doScan() {
+  if (game.phase !== "playing") return;
+  const found = fireScan(game.ship, game.surveyed);
+  if (game.ship.scanCooldown > 0 && found.length === 0 && game.ship.scanPulse <= 0) return;
+  playScan(audio);
+  if (found.length === 0) {
+    showToast("Scan sweep clean — nothing new in range.");
+    return;
+  }
+  playDiscovery(audio);
+  for (const site of found) {
+    addLog(game, `Surveyed ${site.name}: ${site.blurb}`, "find");
+  }
+  if (found.some((s) => s.id === "long-night")) {
+    showBanner("THE LONG NIGHT", "A derelict station, cold and silent. Its vaults hold Old Relics — the survey's prize.");
+  }
+  checkWin();
+}
+
+function doMap() {
+  bigMap = !bigMap;
+  showToast(bigMap ? "Sector map: the whole of Kestrel-7." : "Map closed.");
+}
+
+function doMute() {
+  const muted = toggleMute(audio);
+  document.getElementById("btnSound").textContent = muted ? "SOUND: OFF [N]" : "SOUND: ON [N]";
+  showToast(muted ? "Sound muted." : "Sound on.");
+}
+
+bindInput(input, {
+  onScan: doScan,
+  onMap: doMap,
+  onMute: doMute,
+  onRestart: restart,
+  onHarvestStart: () => {},
+  onHarvestEnd: () => {},
+});
+
+function checkWin() {
+  if (game.phase !== "playing" || game.won) return;
+  if (allObjectivesDone(game)) {
+    game.phase = "won";
+    game.won = true;
+    playWin(audio);
+    showBanner(
+      "SECTOR SURVEYED",
+      `All nine sites logged, ${Math.floor(game.ship.credits)} credits earned. The Long Night gave up its relics — press R to fly again.`,
+      true,
+    );
+    addLog(game, "SECTOR SURVEY COMPLETE. The Kestrel-7 chart is full.", "find");
+  }
+}
+
+function checkLose() {
+  if (game.phase !== "playing") return;
+  if (game.ship.hull <= 0) {
+    game.phase = "lost";
+    showBanner("SHIP LOST", "The SS Kestrel broke apart. The sector keeps its secrets — press R to fly again.", true);
+    addLog(game, "Hull failure. The SS Kestrel is lost.", "");
+  } else if (game.ship.fuel <= 0 && Math.hypot(game.ship.vx, game.ship.vy) < 5) {
+    game.phase = "lost";
+    showBanner("OUT OF FUEL", "Adrift in the dark, tanks dry. Press R to fly again.", true);
+    addLog(game, "Fuel exhausted. The Kestrel drifts, silent.", "");
+  }
+}
+
+// One fixed step of the living game (skipped in demo mode).
+function step(dt) {
+  const ship = game.ship;
+  game.elapsed += dt;
+
+  // Solar flare clock.
+  game.flareTimer -= dt;
+  if (game.flareTimer <= 0) {
+    game.flareActive = !game.flareActive;
+    game.flareTimer = game.flareActive ? FLARE_LENGTH : FLARE_PERIOD;
+    if (game.flareActive) {
+      addLog(game, "Solar flare washing the sector — hull taking damage.", "");
+      showToast("SOLAR FLARE — seek cover or ride it out.");
+    }
+  }
+
+  // Steering and thrust.
+  const thrust = ship.fuel > 0 ? input.thrust : 0;
+  stepShip(ship, { thrust, turn: input.turn }, dt);
+  if (ship.thrusting) {
+    burnFuel(ship, dt);
+    if (game.elapsed - lastThrustSound > 0.45) {
+      lastThrustSound = game.elapsed;
+      playThrust(audio);
+    }
+  }
+  collideSites(ship, game.sites);
+  if (ship.scanCooldown > 0) ship.scanCooldown -= dt;
+  if (ship.scanPulse > 0) ship.scanPulse -= dt;
+  if (ship.harvestBeam > 0) ship.harvestBeam -= dt;
+
+  // Docked at the station: refuel, repair, sell.
+  const station = game.sites.find((s) => s.id === "kestrel-rest");
+  const nearStation = Math.hypot(ship.x - station.x, ship.y - station.y) < station.radius + 60;
+  const wasDocked = ship.docked;
+  ship.docked = nearStation;
+  if (nearStation) {
+    const gained = refuelTick(ship, dt, true);
+    repairTick(ship, dt);
+    if (!wasDocked) {
+      playDock(audio);
+      addLog(game, "Docked at Kestrel's Rest. Refuelling, repairing.", "");
+    }
+    if (ship.cargoUsed > 0.5) {
+      const sold = sellCargo(ship);
+      if (sold > 0) {
+        addLog(game, `Sold cargo for ${Math.floor(sold)} credits at Kestrel's Rest.`, "");
+        showToast(`Sold cargo: +${Math.floor(sold)} credits.`);
+      }
+    }
+  }
+
+  // Harvest: hold E (or the button) near a resource site.
+  const site = nearestSite(ship, HARVEST_RANGE);
+  if (input.harvestHeld && site && site.resource && !site.depleted) {
+    ship.harvesting = site.id;
+    const took = harvestTick(ship, site, dt);
+    if (took && took.amount > 0 && game.elapsed - lastHarvestSound > 0.5) {
+      lastHarvestSound = game.elapsed;
+      playHarvest(audio);
+    }
+    if (took && took.depleted) {
+      addLog(game, `${site.name} is depleted — nothing left to take.`, "");
+      showToast(`${site.name} depleted.`);
+    }
+    if (took && took.full) showToast("Cargo hold full — sell at Kestrel's Rest.");
+  } else {
+    ship.harvesting = null;
+  }
+
+  // Hazards grind the hull; a flare burns it everywhere.
+  const hurt = hazardTick(ship, dt, game.flareActive);
+  if (hurt && game.damageFlash <= 0) {
+    playDamage(audio);
+    game.damageFlash = 0.6;
+    showToast(`Hull damage — ${hurt.label}!`);
+  }
+  if (game.damageFlash > 0) game.damageFlash -= dt;
+
+  // The Long Night pays out when the pilot reaches it with relics in mind.
+  const night = game.sites.find((s) => s.id === "long-night");
+  if (!game.surveyed.has("long-night") && Math.hypot(ship.x - night.x, ship.y - night.y) < SCAN_RANGE) {
+    game.surveyed.add("long-night");
+    playDiscovery(audio);
+    addLog(game, `Surveyed ${night.name}: ${night.blurb}`, "find");
+    showBanner("THE LONG NIGHT", "A derelict station, cold and silent. Its vaults hold Old Relics — the survey's prize.");
+  }
+
+  checkWin();
+  checkLose();
+  updateHud(game);
+}
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - frame._last) / 1000 || 0.016);
+  frame._last = now;
+  if (DEMO_MODE) {
+    // Deterministic: the clock is the URL, not the wall.
+    game.elapsed = DEMO_T;
+    applyDemo(demo, game, DEMO_T, addLog);
+    followCamera(cam, game.ship, 1);
+    updateHud(game);
+  } else if (game.phase === "playing") {
+    step(dt);
+    followCamera(cam, game.ship, dt);
+  }
+  drawWorld(ctx, cam, game, now / 1000);
+  requestAnimationFrame(frame);
+}
+frame._last = performance.now();
+
+// Fit the canvas to the window; screenshots use 1280x720.
+function fitCanvas() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (view.width !== w || view.height !== h) {
+    view.width = w;
+    view.height = h;
+  }
+}
+window.addEventListener("resize", fitCanvas);
+fitCanvas();
+requestAnimationFrame(frame);

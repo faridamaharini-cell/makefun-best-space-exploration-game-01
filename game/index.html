@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STARFALL PROSPECTOR — a space exploration game</title>
+<style>
+  :root {
+    --ink: #d7e6ff;
+    --dim: #8fa8cc;
+    --gold: #f2c14e;
+    --teal: #3fd9c2;
+    --panel: rgba(8, 16, 38, 0.93);
+    --line: rgba(120, 170, 255, 0.35);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #04060f; }
+  body { font-family: "Segoe UI", Verdana, sans-serif; color: var(--ink); }
+  #stage { position: relative; width: 100vw; height: 100vh; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .panel {
+    position: absolute; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px 10px; backdrop-filter: blur(2px);
+  }
+  .panel h2 {
+    font-size: 11px; letter-spacing: 2px; text-transform: uppercase;
+    color: var(--gold); margin-bottom: 5px; font-weight: 700;
+  }
+  #title {
+    top: 10px; left: 10px; padding: 8px 12px;
+  }
+  #title b { font-size: 19px; letter-spacing: 3px; color: #fff; }
+  #title span { display: block; font-size: 11px; color: var(--dim); letter-spacing: 1px; }
+  #gauges { top: 10px; right: 10px; width: 250px; }
+  .gauge { margin: 4px 0; }
+  .gauge label { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); letter-spacing: 1px; }
+  .gauge label b { color: var(--ink); font-weight: 700; }
+  .bar { height: 9px; border: 1px solid var(--line); border-radius: 5px; margin-top: 2px; overflow: hidden; background: rgba(0,0,0,.45); }
+  .bar i { display: block; height: 100%; }
+  #fuelBar { background: linear-gradient(90deg, #e07b39, var(--gold)); }
+  #hullBar { background: linear-gradient(90deg, #2e7d6b, var(--teal)); }
+  #cargoRow { display: flex; justify-content: space-between; font-size: 12px; margin-top: 6px; }
+  #cargoRow b { color: var(--gold); }
+  #clockRow { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); margin-top: 3px; }
+  #objectives { top: 118px; right: 10px; width: 250px; }
+  #objectives ul { list-style: none; font-size: 12px; line-height: 1.55; }
+  #objectives li.done { color: var(--teal); text-decoration: line-through; }
+  #objectives li::before { content: "▸ "; color: var(--gold); }
+  #log { left: 10px; bottom: 10px; width: 430px; max-height: 168px; overflow: hidden; }
+  #logEntries { font-size: 12px; line-height: 1.5; }
+  #logEntries div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #logEntries .t { color: var(--gold); }
+  #logEntries .find { color: var(--teal); }
+  #minimapBox { right: 10px; bottom: 10px; width: 208px; }
+  #minimap { display: block; width: 186px; height: 150px; }
+  #hint { left: 50%; transform: translateX(-50%); bottom: 10px; font-size: 12px; color: var(--dim); padding: 6px 12px; white-space: nowrap; }
+  #hint b { color: var(--ink); }
+  #banner {
+    top: 38%; left: 50%; transform: translate(-50%, -50%);
+    text-align: center; padding: 18px 34px; display: none;
+  }
+  #banner b { display: block; font-size: 30px; letter-spacing: 4px; color: var(--gold); }
+  #banner span { font-size: 13px; color: var(--ink); line-height: 1.6; }
+  #buttons { position: absolute; left: 10px; top: 118px; display: flex; flex-direction: column; gap: 6px; }
+  #buttons button {
+    font: 700 12px "Segoe UI", Verdana, sans-serif; letter-spacing: 1px;
+    color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 6px; padding: 7px 12px; cursor: pointer; text-align: left;
+  }
+  #buttons button:hover { border-color: var(--gold); color: #fff; }
+  #buttons button:disabled { opacity: 0.45; cursor: default; }
+  #toast {
+    top: 64px; left: 50%; transform: translateX(-50%);
+    padding: 7px 16px; font-size: 14px; font-weight: 700; color: #081026;
+    background: var(--gold); border-radius: 20px; display: none; white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="view" width="1280" height="720"></canvas>
+
+  <div id="title" class="panel"><b>STARFALL PROSPECTOR</b><span>SECTOR KESTREL-7 &middot; SURVEY SHIP SS KESTREL</span></div>
+
+  <div id="gauges" class="panel">
+    <h2>Ship Status</h2>
+    <div class="gauge"><label><span>FUEL</span><b id="fuelText">100</b></label><div class="bar"><i id="fuelBar" style="width:100%"></i></div></div>
+    <div class="gauge"><label><span>HULL</span><b id="hullText">100</b></label><div class="bar"><i id="hullBar" style="width:100%"></i></div></div>
+    <div id="cargoRow"><span>CARGO <b id="cargoText">0 / 100</b></span><span>CREDITS <b id="creditText">0</b></span></div>
+    <div id="clockRow"><span id="clockText">T+ 00:00</span><span id="surveyText">SURVEYED 0 / 9</span></div>
+  </div>
+
+  <div id="objectives" class="panel">
+    <h2>Mission Objectives</h2>
+    <ul id="objectiveList"></ul>
+  </div>
+
+  <div id="buttons">
+    <button id="btnScan" title="Space">SCAN [Space]</button>
+    <button id="btnHarvest" title="E">HARVEST [E]</button>
+    <button id="btnMap" title="M">SECTOR MAP [M]</button>
+    <button id="btnSound" title="N">SOUND: ON [N]</button>
+  </div>
+
+  <div id="log" class="panel">
+    <h2>Discovery Log</h2>
+    <div id="logEntries"></div>
+  </div>
+
+  <div id="minimapBox" class="panel">
+    <h2>Sector Map</h2>
+    <canvas id="minimap" width="186" height="150"></canvas>
+  </div>
+
+  <div id="hint" class="panel"><b>WASD / arrows</b> thrust &nbsp;&middot;&nbsp; <b>Space</b> scan &nbsp;&middot;&nbsp; <b>E</b> harvest &nbsp;&middot;&nbsp; <b>M</b> map &nbsp;&middot;&nbsp; <b>R</b> restart</div>
+
+  <div id="toast"></div>
+  <div id="banner"><b id="bannerTitle"></b><span id="bannerText"></span></div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
