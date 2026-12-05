@@ -1,26 +1,26 @@
 // hud.js — the DOM interface: gauges, cargo manifest, credits, the
-// sector clock, the objectives tracker, the discovery log and the
+// sector clock, the mission tracker, the discovery log and the
 // minimap. The canvas draws the world; this file talks to the player.
 import { RESOURCES, SITES, WORLD } from "./sector.js";
 import { CARGO_MAX } from "./ship.js";
+import { missionStates, allMissionsDone } from "./missions.js";
+import { demandName, DEMAND_MULT } from "./events.js";
 
 const $ = (id) => document.getElementById(id);
-
-const OBJECTIVES = [
-  { id: "scan3", text: "Scan 3 sites" },
-  { id: "scan9", text: "Survey the whole sector (9 sites)" },
-  { id: "cargo50", text: "Hold 50 units of cargo" },
-  { id: "credits300", text: "Earn 300 credits" },
-  { id: "relic", text: "Reach The Long Night for its relics" },
-];
 
 export function buildObjectives() {
   const list = $("objectiveList");
   list.innerHTML = "";
-  for (const o of OBJECTIVES) {
+  for (const m of missionStates({ surveyed: new Set(), harvested: {}, delivered: {} })) {
     const li = document.createElement("li");
-    li.id = `obj-${o.id}`;
-    li.textContent = o.text;
+    li.id = `obj-${m.id}`;
+    const title = document.createElement("span");
+    title.textContent = m.title;
+    const prog = document.createElement("span");
+    prog.id = `obj-${m.id}-prog`;
+    prog.className = "prog";
+    prog.textContent = `0/${m.target} · +${m.reward}cr`;
+    li.append(title, document.createTextNode(" "), prog);
     list.appendChild(li);
   }
 }
@@ -39,6 +39,8 @@ export function updateHud(game) {
     : "linear-gradient(90deg,#e07b39,#f2c14e)";
   setText("cargoText", `${Math.floor(ship.cargoUsed)} / ${CARGO_MAX}`);
   setText("creditText", String(Math.floor(ship.credits)));
+  setText("manifestText", cargoSummary(ship));
+  setText("demandText", `${demandName(game.elapsed)} ×${DEMAND_MULT}`);
   const mins = Math.floor(game.elapsed / 60);
   const secs = Math.floor(game.elapsed % 60);
   setText("clockText", `T+ ${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`);
@@ -53,36 +55,35 @@ function setText(id, value) {
 }
 
 function updateObjectives(game) {
-  const done = objectiveState(game);
-  for (const o of OBJECTIVES) {
-    const li = $(`obj-${o.id}`);
-    if (li) li.classList.toggle("done", !!done[o.id]);
+  const states = missionStates(game);
+  for (const m of states) {
+    const li = $(`obj-${m.id}`);
+    if (li) li.classList.toggle("done", m.done);
+    const prog = $(`obj-${m.id}-prog`);
+    if (prog) {
+      prog.textContent = m.done
+        ? `✓ DONE · +${m.reward}cr`
+        : `${m.current}/${m.target} · +${m.reward}cr`;
+    }
   }
 }
 
 export function objectiveState(game) {
-  const ship = game.ship;
-  return {
-    scan3: game.surveyed.size >= 3,
-    scan9: game.surveyed.size >= SITES.length,
-    cargo50: ship.cargoUsed >= 50,
-    credits300: ship.credits >= 300,
-    relic: (ship.cargo.relic || 0) > 0,
-  };
+  const out = {};
+  for (const m of missionStates(game)) out[m.id] = m.done;
+  return out;
 }
 
-export function allObjectivesDone(game) {
-  return Object.values(objectiveState(game)).every(Boolean);
-}
+export { allMissionsDone as allObjectivesDone };
 
-// The discovery log: newest at the bottom, capped at 7 lines so the
+// The discovery log: newest at the bottom, capped at 8 lines so the
 // panel never overflows when the frame shrinks.
 export function addLog(game, text, kind) {
   game.log.push({ t: game.elapsed, text, kind: kind || "" });
   if (game.log.length > 40) game.log.shift();
   const box = $("logEntries");
   box.innerHTML = "";
-  for (const entry of game.log.slice(-7)) {
+  for (const entry of game.log.slice(-8)) {
     const div = document.createElement("div");
     const mins = Math.floor(entry.t / 60);
     const secs = Math.floor(entry.t % 60);
@@ -138,7 +139,7 @@ export function drawMinimap(game) {
     ctx.stroke();
   }
   for (const site of game.sites) {
-    const surveyed = game.surveyed.has(site.id);
+    const surveyed = game.surveyed.has(site.id) || site.known;
     ctx.fillStyle = surveyed ? site.palette[0] : "#5a6d92";
     ctx.beginPath();
     ctx.arc(site.x * sx, site.y * sy, site.kind === "station" ? 4 : 5, 0, Math.PI * 2);
@@ -168,7 +169,7 @@ export function drawMinimap(game) {
 export function cargoSummary(ship) {
   const parts = [];
   for (const [res, amount] of Object.entries(ship.cargo)) {
-    if (amount > 0.5) parts.push(`${Math.floor(amount)} ${RESOURCES[res].name}`);
+    if (amount > 0.5) parts.push(`${Math.floor(amount)} ${RESOURCES[res].short || RESOURCES[res].name}`);
   }
   return parts.length ? parts.join(" · ") : "hold empty";
 }

@@ -2,6 +2,7 @@
 // planets that read as places, the dart-shaped SS Kestrel, scan rings
 // and harvest beams. Draws the world; the HUD is DOM (see hud.js).
 import { RESOURCES, WORLD } from "./sector.js";
+import { cometAt } from "./events.js";
 
 const TAU = Math.PI * 2;
 
@@ -42,9 +43,12 @@ export function drawWorld(ctx, cam, game, time) {
   drawStars(ctx, cam, game.backdrop, time);
   drawHazards(ctx, cam, game);
   for (const site of game.sites) drawSite(ctx, cam, site, game, time);
+  drawComet(ctx, cam, game);
+  drawTrail(ctx, cam, game);
   drawShip(ctx, cam, game.ship, time);
   drawScanRing(ctx, cam, game.ship);
   drawHarvestBeam(ctx, cam, game);
+  drawEdgeArrow(ctx, cam, game);
   if (game.flareActive) drawFlare(ctx, w, h, time);
 }
 
@@ -100,11 +104,15 @@ function drawSite(ctx, cam, site, game, time) {
   const r = site.radius;
   if (p.x < -r - 80 || p.x > cam.view.width + r + 80 || p.y < -r - 80 || p.y > cam.view.height + r + 80) return;
 
-  const surveyed = game.surveyed.has(site.id);
+  const surveyed = game.surveyed.has(site.id) || site.known;
   const [light, mid, dark] = site.palette;
 
   if (site.kind === "asteroid field") {
     drawAsteroidField(ctx, p, r, site, time);
+  } else if (site.kind === "wreck field") {
+    drawWreckField(ctx, p, r, site, time);
+  } else if (site.kind === "anomaly") {
+    drawAnomaly(ctx, p, r, site, time);
   } else if (site.kind === "crystal field") {
     drawCrystalField(ctx, p, r, site, time);
   } else if (site.kind === "station" || site.kind === "derelict station") {
@@ -141,6 +149,19 @@ function drawSite(ctx, cam, site, game, time) {
     ctx.beginPath();
     ctx.arc(p.x, p.y, r + 2, 0, TAU);
     ctx.stroke();
+    // A ringed world wears its ring tilted, catching the light.
+    if (site.ring) {
+      ctx.strokeStyle = "rgba(220, 235, 255, 0.55)";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, r * 1.5, r * 0.32, -0.35, 0, TAU);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(220, 235, 255, 0.22)";
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, r * 1.65, r * 0.38, -0.35, 0, TAU);
+      ctx.stroke();
+    }
   }
 
   // Name + resource tag, always legible — but only when the site's
@@ -221,6 +242,145 @@ function drawCrystalField(ctx, p, r, site, time) {
   }
 }
 
+function drawWreckField(ctx, p, r, site, time) {
+  // A torn-open freighter: gold ribs and broken hull plates.
+  const rand = mulberryFrom(site.id);
+  ctx.fillStyle = "rgba(255, 217, 122, 0.9)";
+  for (let i = 0; i < 16; i++) {
+    const a = rand() * TAU;
+    const d = Math.sqrt(rand()) * r * 0.9;
+    const x = p.x + Math.cos(a) * d;
+    const y = p.y + Math.sin(a) * d;
+    const rock = 3 + rand() * 7;
+    ctx.beginPath();
+    ctx.arc(x, y, rock, 0, TAU);
+    ctx.fill();
+  }
+  // The freighter's spine: three broken hull plates, slowly turning.
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(Math.sin(time * 0.12) * 0.08);
+  ctx.strokeStyle = "#ffd97a";
+  ctx.lineWidth = 5;
+  for (const off of [-0.5, 0, 0.5]) {
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.7, r * off);
+    ctx.lineTo(r * 0.7, r * off);
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.strokeStyle = "rgba(242, 193, 78, 0.5)";
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 6]);
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, r, 0, TAU);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function drawAnomaly(ctx, p, r, site, time) {
+  // A signal that sings back: concentric pink rings breathing in
+  // and out, with a bright core that never sits still.
+  for (let i = 0; i < 3; i++) {
+    const frac = ((time * 0.35 + i / 3) % 1);
+    const rr = r * (0.25 + 0.75 * frac);
+    ctx.strokeStyle = `rgba(255, 122, 217, ${0.7 * (1 - frac)})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, rr, 0, TAU);
+    ctx.stroke();
+  }
+  const wob = Math.sin(time * 2.2) * 4;
+  const g = ctx.createRadialGradient(p.x + wob, p.y, 0, p.x + wob, p.y, r * 0.4);
+  g.addColorStop(0, "rgba(255, 179, 230, 0.95)");
+  g.addColorStop(1, "rgba(201, 90, 168, 0)");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(p.x + wob, p.y, r * 0.4, 0, TAU);
+  ctx.fill();
+}
+
+// The engine trail: a fading ribbon of where the Kestrel has been, so
+// thrust and drift are visible even in a still frame.
+function drawTrail(ctx, cam, game) {
+  if (!game.trail) game.trail = [];
+  const ship = game.ship;
+  const last = game.trail[game.trail.length - 1];
+  if (!last || Math.hypot(ship.x - last.x, ship.y - last.y) > 14) {
+    game.trail.push({ x: ship.x, y: ship.y });
+    if (game.trail.length > 26) game.trail.shift();
+  }
+  for (let i = 1; i < game.trail.length; i++) {
+    const a = toScreen(cam, game.trail[i - 1].x, game.trail[i - 1].y);
+    const b = toScreen(cam, game.trail[i].x, game.trail[i].y);
+    ctx.strokeStyle = `rgba(127, 240, 212, ${(i / game.trail.length) * 0.5})`;
+    ctx.lineWidth = 1 + (i / game.trail.length) * 2;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+}
+
+// A comet shower crossing the sector: a bright head with a long tail.
+function drawComet(ctx, cam, game) {
+  const comet = cometAt(game.elapsed);
+  if (!comet) return;
+  const p = toScreen(cam, comet.x, comet.y);
+  const tx = p.x + 260;
+  const ty = p.y - 260;
+  const g = ctx.createLinearGradient(p.x, p.y, tx, ty);
+  g.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+  g.addColorStop(1, "rgba(140, 200, 255, 0)");
+  ctx.strokeStyle = g;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(p.x, p.y);
+  ctx.lineTo(tx, ty);
+  ctx.stroke();
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 4, 0, TAU);
+  ctx.fill();
+}
+
+// A gold arrow at the screen's edge points at the nearest unsurveyed
+// site, with its distance — the map always offers a next move.
+function drawEdgeArrow(ctx, cam, game) {
+  let best = null;
+  let bestD = Infinity;
+  for (const site of game.sites) {
+    if (game.surveyed.has(site.id) || site.known) continue;
+    const d = Math.hypot(site.x - game.ship.x, site.y - game.ship.y);
+    if (d < bestD) { bestD = d; best = site; }
+  }
+  if (!best) return;
+  const p = toScreen(cam, best.x, best.y);
+  const w = cam.view.width;
+  const h = cam.view.height;
+  if (p.x > 0 && p.x < w && p.y > 0 && p.y < h) return;
+  const cx = w / 2;
+  const cy = h / 2;
+  const ang = Math.atan2(p.y - cy, p.x - cx);
+  const ex = cx + Math.cos(ang) * (Math.min(w, h) / 2 - 40);
+  const ey = cy + Math.sin(ang) * (Math.min(w, h) / 2 - 40);
+  ctx.save();
+  ctx.translate(ex, ey);
+  ctx.rotate(ang);
+  ctx.fillStyle = "#f2c14e";
+  ctx.beginPath();
+  ctx.moveTo(14, 0);
+  ctx.lineTo(-8, -9);
+  ctx.lineTo(-8, 9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = "#f2c14e";
+  ctx.font = "bold 11px Verdana, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(`${best.name} · ${Math.round(bestD / 100) * 100}m`, ex, ey - 20);
+}
+
 function drawStation(ctx, p, r, site, time) {
   const derelict = site.kind === "derelict station";
   const spin = time * (derelict ? 0.05 : 0.25);
@@ -244,6 +404,14 @@ function drawStation(ctx, p, r, site, time) {
   ctx.beginPath();
   ctx.arc(0, 0, r * 0.3, 0, TAU);
   ctx.fill();
+  // Home station wears a second, wider ring with docking lights.
+  if (!derelict) {
+    ctx.strokeStyle = "rgba(242, 193, 78, 0.5)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.78, 0, TAU);
+    ctx.stroke();
+  }
   ctx.restore();
   if (!derelict) {
     const blink = Math.sin(time * 4) > 0;
@@ -251,6 +419,15 @@ function drawStation(ctx, p, r, site, time) {
     ctx.beginPath();
     ctx.arc(p.x, p.y - r * 0.55, 3.5, 0, TAU);
     ctx.fill();
+    // Docking lights around the ring, blinking in turn.
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + time * 0.25;
+      const on = Math.sin(time * 3 + i * 1.1) > 0;
+      ctx.fillStyle = on ? "#f2c14e" : "#5a4a22";
+      ctx.beginPath();
+      ctx.arc(p.x + Math.cos(a) * r * 0.78, p.y + Math.sin(a) * r * 0.78, 2.5, 0, TAU);
+      ctx.fill();
+    }
   } else {
     ctx.fillStyle = "rgba(255, 157, 122, 0.8)";
     ctx.font = "bold 12px Verdana, sans-serif";

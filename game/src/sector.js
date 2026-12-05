@@ -15,14 +15,16 @@ export function mulberry32(seed) {
 }
 
 export const RESOURCES = {
-  ice:     { name: "Water Ice",   color: "#9fd8ff", value: 6,  unit: "t" },
-  ore:     { name: "Iron Ore",    color: "#e08a4e", value: 8,  unit: "t" },
-  crystal: { name: "Star Crystal",color: "#7df0d4", value: 22, unit: "kg" },
-  gas:     { name: "Helium Gas",  color: "#c9a7ff", value: 12, unit: "m³" },
-  metal:   { name: "Rare Metals", color: "#f2c14e", value: 30, unit: "kg" },
-  sulfur:  { name: "Sulfur",      color: "#e8e15a", value: 9,  unit: "t" },
-  volatile:{ name: "Volatiles",   color: "#8fd0ff", value: 14, unit: "t" },
-  relic:   { name: "Old Relics",  color: "#ff9d7a", value: 40, unit: "kg" },
+  ice:     { name: "Water Ice",   short: "Ice",     color: "#9fd8ff", value: 6,  unit: "t" },
+  ore:     { name: "Iron Ore",    short: "Ore",     color: "#e08a4e", value: 8,  unit: "t" },
+  crystal: { name: "Star Crystal",short: "Crystal", color: "#7df0d4", value: 22, unit: "kg" },
+  gas:     { name: "Helium Gas",  short: "Helium",  color: "#c9a7ff", value: 12, unit: "m³" },
+  metal:   { name: "Rare Metals", short: "Metals",  color: "#f2c14e", value: 30, unit: "kg" },
+  sulfur:  { name: "Sulfur",      short: "Sulfur",  color: "#e8e15a", value: 9,  unit: "t" },
+  volatile:{ name: "Volatiles",   short: "Volatiles",color: "#8fd0ff", value: 14, unit: "t" },
+  relic:   { name: "Old Relics",  short: "Relics",  color: "#ff9d7a", value: 40, unit: "kg" },
+  spores:  { name: "Glow Spores", short: "Spores",  color: "#b6ff7a", value: 26, unit: "kg" },
+  echo:    { name: "Echo Data",   short: "Echo",    color: "#ff7ad9", value: 55, unit: "TB" },
 };
 
 // Every site is a place on the map: a name, a kind, a resource, and the
@@ -34,6 +36,7 @@ export const SITES = [
     palette: ["#f2c14e", "#8a6d2f", "#3d3a2a"],
     blurb: "Home station. Refuel here, sell cargo for credits, repair the hull.",
     survey: "Kestrel's Rest: a battered ring station, docking lights still warm.",
+    known: true,
   },
   {
     id: "thessa-3", name: "Thessa-3", kind: "ice world",
@@ -91,12 +94,49 @@ export const SITES = [
     blurb: "A silent derelict. Its vaults hold Old Relics — the survey's prize.",
     survey: "The Long Night: a derelict station, cold, silent, full of relics.",
   },
+  {
+    id: "gilded-wreck", name: "The Gilded Wreck", kind: "wreck field",
+    x: 3100, y: 1000, radius: 100, resource: "metal", yield: 36,
+    palette: ["#ffd97a", "#a8823a", "#4a3a20"],
+    blurb: "A gilded freighter torn open. Rare metals glint in its ribs.",
+    survey: "The Gilded Wreck: a freighter's ribs, still glittering with metal.",
+  },
+  {
+    id: "pale-garden", name: "The Pale Garden", kind: "fungal world",
+    x: 1500, y: 2900, radius: 130, resource: "spores", yield: 26,
+    palette: ["#d8ffb6", "#7ac95a", "#2a4a1e"],
+    blurb: "A dim world of glowing fungi. Its spores sell to every lab.",
+    survey: "The Pale Garden: whole forests of glow-spores under a grey sky.",
+  },
+  {
+    id: "kargath", name: "Kargath's Anvil", kind: "forge asteroid",
+    x: 950, y: 2950, radius: 110, resource: "metal", yield: 34,
+    palette: ["#ffc46b", "#9a5a2e", "#3a2010"],
+    blurb: "A smelted asteroid, still warm. Forged metal, ready to cut.",
+    survey: "Kargath's Anvil: an asteroid smelted by its own impacts.",
+  },
+  {
+    id: "silent-choir", name: "The Silent Choir", kind: "anomaly",
+    x: 3350, y: 2950, radius: 100, resource: "echo", yield: 12,
+    palette: ["#ffb3e6", "#c95aa8", "#4a1e3e"],
+    blurb: "A signal that sings back. Its Echo Data is worth a fortune.",
+    survey: "The Silent Choir: a signal that answers in your own voice.",
+  },
+  {
+    id: "nix-9", name: "Nix-9", kind: "rogue ice planet",
+    x: 320, y: 2900, radius: 120, resource: "ice", yield: 44,
+    palette: ["#e8f4ff", "#9fc4e8", "#33507a"],
+    blurb: "A frozen rogue at the sector's edge. The richest ice anywhere.",
+    survey: "Nix-9: a rogue ice world, far out — and worth every drop of fuel.",
+    ring: true,
+  },
 ];
 
 // Hazard zones: drifting inside one grinds the hull.
 export const HAZARDS = [
   { id: "belt-rocks", x: 1150, y: 2350, radius: 300, dps: 3.5, label: "Asteroid field" },
   { id: "flare-lane", x: 2900, y: 1900, radius: 240, dps: 2.0, label: "Flare lane" },
+  { id: "choir-static", x: 3350, y: 2950, radius: 180, dps: 2.5, label: "Choir static" },
 ];
 
 // Solar flares: every ~45 s a flare washes the sector for 6 s.

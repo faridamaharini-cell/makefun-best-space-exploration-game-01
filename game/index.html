@@ -42,12 +42,18 @@
   #hullBar { background: linear-gradient(90deg, #2e7d6b, var(--teal)); }
   #cargoRow { display: flex; justify-content: space-between; font-size: 12px; margin-top: 6px; }
   #cargoRow b { color: var(--gold); }
+  #manifestRow { font-size: 11px; color: var(--dim); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #manifestRow b { color: var(--teal); font-weight: 400; }
+  #demandRow { font-size: 11px; color: var(--dim); margin-top: 3px; }
+  #demandRow b { color: #ff9d7a; }
   #clockRow { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); margin-top: 3px; }
   #objectives { top: 118px; right: 10px; width: 250px; }
   #objectives ul { list-style: none; font-size: 12px; line-height: 1.55; }
   #objectives li.done { color: var(--teal); text-decoration: line-through; }
+  #objectives li .prog { color: var(--gold); font-size: 11px; white-space: nowrap; }
+  #objectives li.done .prog { color: var(--teal); text-decoration: none; }
   #objectives li::before { content: "▸ "; color: var(--gold); }
-  #log { left: 10px; bottom: 10px; width: 430px; max-height: 168px; overflow: hidden; }
+  #log { left: 10px; bottom: 10px; width: 430px; max-height: 200px; overflow: hidden; }
   #logEntries { font-size: 12px; line-height: 1.5; }
   #logEntries div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #logEntries .t { color: var(--gold); }
@@ -88,11 +94,13 @@
     <div class="gauge"><label><span>FUEL</span><b id="fuelText">100</b></label><div class="bar"><i id="fuelBar" style="width:100%"></i></div></div>
     <div class="gauge"><label><span>HULL</span><b id="hullText">100</b></label><div class="bar"><i id="hullBar" style="width:100%"></i></div></div>
     <div id="cargoRow"><span>CARGO <b id="cargoText">0 / 100</b></span><span>CREDITS <b id="creditText">0</b></span></div>
-    <div id="clockRow"><span id="clockText">T+ 00:00</span><span id="surveyText">SURVEYED 0 / 9</span></div>
+    <div id="manifestRow">HOLD <b id="manifestText">hold empty</b></div>
+    <div id="demandRow">DEMAND <b id="demandText">—</b></div>
+    <div id="clockRow"><span id="clockText">T+ 00:00</span><span id="surveyText">SURVEYED 0 / 14</span></div>
   </div>
 
   <div id="objectives" class="panel">
-    <h2>Mission Objectives</h2>
+    <h2>Missions — paid in credits</h2>
     <ul id="objectiveList"></ul>
   </div>
 

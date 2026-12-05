@@ -2,7 +2,7 @@
 // input, audio and the demo autopilot into one running game: thrust
 // between sites, scan to reveal them, harvest what they hold, sell at
 // Kestrel's Rest, and finish the survey at The Long Night.
-import { buildBackdrop, FLARE_LENGTH, FLARE_PERIOD, HAZARDS, SITES } from "./sector.js";
+import { buildBackdrop, FLARE_LENGTH, FLARE_PERIOD, HAZARDS, RESOURCES, SITES } from "./sector.js";
 import { createShip, fireScan, harvestTick, nearestSite, refuelTick, repairTick, sellCargo, burnFuel, SCAN_RANGE, HARVEST_RANGE } from "./ship.js";
 import { collideSites, hazardTick, stepShip } from "./physics.js";
 import { createCamera, drawWorld, followCamera } from "./render.js";
@@ -10,6 +10,8 @@ import { addLog, allObjectivesDone, buildObjectives, hideBanner, showBanner, sho
 import { bindInput, createInput } from "./input.js";
 import { createAudio, playDamage, playDiscovery, playDock, playHarvest, playScan, playThrust, playWin, toggleMute } from "./audio.js";
 import { applyDemo, createDemo } from "./demo.js";
+import { missionStates } from "./missions.js";
+import { cometAt, COMET_PERIOD, demandFor, demandName, DEMAND_MULT, saleValue } from "./events.js";
 
 const view = document.getElementById("view");
 const ctx = view.getContext("2d");
@@ -36,6 +38,12 @@ function newGame() {
     flareTimer: FLARE_PERIOD,
     won: false,
     damageFlash: 0,
+    harvested: {},          // resource id -> lifetime units mined
+    delivered: {},          // resource id -> lifetime units sold
+    missionsDone: new Set(),
+    demand: demandFor(0),
+    cometCycle: -1,
+    demandCycle: -1,
   };
 }
 
@@ -52,17 +60,35 @@ buildObjectives();
 if (!DEMO_MODE) {
   // In demo mode the autopilot writes these same two lines on its own
   // clock; adding them here would print each one twice.
-  addLog(game, "Survey started. Sector Kestrel-7, nine sites on the chart.", "");
+  addLog(game, "Survey started. Sector Kestrel-7, fourteen sites on the chart.", "");
   addLog(game, "Kestrel's Rest behind us. Fuel full, hold empty, charts blank.", "");
 }
 updateHud(game);
+
+// Missions pay out the moment they complete: credits, a log line and
+// a toast, so finishing one always feels like progress.
+function checkMissions() {
+  if (game.phase !== "playing") return;
+  for (const m of missionStates(game)) {
+    if (m.done && !game.missionsDone.has(m.id)) {
+      game.missionsDone.add(m.id);
+      game.ship.credits += m.reward;
+      playDiscovery(audio);
+      addLog(game, `MISSION COMPLETE: ${m.title} — +${m.reward} credits.`, "find");
+      showToast(`MISSION COMPLETE: ${m.title} +${m.reward} credits!`);
+      if (m.id === "long-night") {
+        showBanner("THE LONG NIGHT", "Relics secured. The survey company pays well for the dead station's vaults.");
+      }
+    }
+  }
+}
 
 function restart() {
   game = newGame();
   demo.logIndex = 0;
   demo.appliedScans.clear();
   hideBanner();
-  addLog(game, "Survey restarted. Sector Kestrel-7, nine sites on the chart.", "");
+  addLog(game, "Survey restarted. Sector Kestrel-7, fourteen sites on the chart.", "");
   updateHud(game);
 }
 
@@ -82,6 +108,7 @@ function doScan() {
   if (found.some((s) => s.id === "long-night")) {
     showBanner("THE LONG NIGHT", "A derelict station, cold and silent. Its vaults hold Old Relics — the survey's prize.");
   }
+  checkMissions();
   checkWin();
 }
 
@@ -113,7 +140,7 @@ function checkWin() {
     playWin(audio);
     showBanner(
       "SECTOR SURVEYED",
-      `All nine sites logged, ${Math.floor(game.ship.credits)} credits earned. The Long Night gave up its relics — press R to fly again.`,
+      `All fourteen sites logged, every contract paid, ${Math.floor(game.ship.credits)} credits earned. The Kestrel-7 chart is full — press R to fly again.`,
       true,
     );
     addLog(game, "SECTOR SURVEY COMPLETE. The Kestrel-7 chart is full.", "find");
@@ -149,6 +176,24 @@ function step(dt) {
     }
   }
 
+  // The station's demand rotates every minute; a comet shower
+  // crosses the sector on the same clock. Both get a log line when
+  // they change, so the player can plan around them.
+  game.demand = demandFor(game.elapsed);
+  const demandCycle = Math.floor(game.elapsed / COMET_PERIOD);
+  if (game.demandCycle !== demandCycle) {
+    game.demandCycle = demandCycle;
+    if (game.elapsed > 1) {
+      addLog(game, `Market demand shifts: ${demandName(game.elapsed)} pays ×${DEMAND_MULT} at Kestrel's Rest.`, "");
+    }
+  }
+  const comet = cometAt(game.elapsed);
+  if (comet && game.cometCycle !== demandCycle) {
+    game.cometCycle = demandCycle;
+    addLog(game, "Comet shower crossing the sector — volatiles rich tonight.", "");
+    showToast("COMET SHOWER — look up.");
+  }
+
   // Steering and thrust.
   const thrust = ship.fuel > 0 ? input.thrust : 0;
   stepShip(ship, { thrust, turn: input.turn }, dt);
@@ -177,10 +222,19 @@ function step(dt) {
       addLog(game, "Docked at Kestrel's Rest. Refuelling, repairing.", "");
     }
     if (ship.cargoUsed > 0.5) {
-      const sold = sellCargo(ship);
-      if (sold > 0) {
-        addLog(game, `Sold cargo for ${Math.floor(sold)} credits at Kestrel's Rest.`, "");
-        showToast(`Sold cargo: +${Math.floor(sold)} credits.`);
+      const { total, sold } = saleValue(ship, game.demand);
+      if (total > 0) {
+        for (const [res, amount] of Object.entries(sold)) {
+          game.delivered[res] = (game.delivered[res] || 0) + amount;
+        }
+        ship.credits += total;
+        ship.cargo = {};
+        ship.cargoUsed = 0;
+        const parts = Object.entries(sold).map(([res, amount]) =>
+          `${Math.floor(amount)} ${RESOURCES[res].name}`);
+        const demandNote = sold[game.demand] ? ` (demand ×${DEMAND_MULT} on ${demandName(game.elapsed)})` : "";
+        addLog(game, `Sold ${parts.join(", ")} for ${Math.floor(total)} credits${demandNote}.`, "");
+        showToast(`Sold cargo: +${Math.floor(total)} credits.`);
       }
     }
   }
@@ -190,6 +244,9 @@ function step(dt) {
   if (input.harvestHeld && site && site.resource && !site.depleted) {
     ship.harvesting = site.id;
     const took = harvestTick(ship, site, dt);
+    if (took && took.amount > 0) {
+      game.harvested[site.resource] = (game.harvested[site.resource] || 0) + took.amount;
+    }
     if (took && took.amount > 0 && game.elapsed - lastHarvestSound > 0.5) {
       lastHarvestSound = game.elapsed;
       playHarvest(audio);
@@ -221,6 +278,7 @@ function step(dt) {
     showBanner("THE LONG NIGHT", "A derelict station, cold and silent. Its vaults hold Old Relics — the survey's prize.");
   }
 
+  checkMissions();
   checkWin();
   checkLose();
   updateHud(game);
