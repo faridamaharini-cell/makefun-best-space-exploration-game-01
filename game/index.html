@@ -46,6 +46,7 @@
   #manifestRow b { color: var(--teal); font-weight: 400; }
   #demandRow { font-size: 11px; color: var(--dim); margin-top: 3px; }
   #demandRow b { color: #ff9d7a; }
+  #sectorRow { font-size: 11px; color: var(--teal); margin-top: 3px; }
   #clockRow { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); margin-top: 3px; }
   #objectives { top: 118px; right: 10px; width: 250px; }
   #objectives ul { list-style: none; font-size: 12px; line-height: 1.55; }
@@ -81,13 +82,34 @@
     padding: 7px 16px; font-size: 14px; font-weight: 700; color: #081026;
     background: var(--gold); border-radius: 20px; display: none; white-space: nowrap;
   }
+  #shop { left: 10px; top: 260px; width: 280px; display: none; }
+  #shop ul { list-style: none; font-size: 12px; line-height: 1.5; }
+  #shop li { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0; }
+  #shop button {
+    font: 700 11px "Segoe UI", Verdana, sans-serif; color: #081026;
+    background: var(--gold); border: none; border-radius: 5px; padding: 4px 9px; cursor: pointer; white-space: nowrap;
+  }
+  #shop button:disabled { opacity: 0.45; cursor: default; background: var(--dim); }
+  #anomaly {
+    top: 30%; left: 50%; transform: translate(-50%, -50%);
+    text-align: center; padding: 18px 28px; display: none; width: 520px;
+  }
+  #anomaly b { display: block; font-size: 24px; letter-spacing: 3px; color: #ff7ad9; }
+  #anomaly span { font-size: 13px; color: var(--ink); line-height: 1.6; }
+  #anomalyChoices { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  #anomalyChoices button {
+    font: 700 13px "Segoe UI", Verdana, sans-serif; color: var(--ink);
+    background: rgba(255, 122, 217, 0.15); border: 1px solid #ff7ad9;
+    border-radius: 6px; padding: 9px 12px; cursor: pointer; text-align: left;
+  }
+  #anomalyChoices button:hover { background: rgba(255, 122, 217, 0.3); }
 </style>
 </head>
 <body>
 <div id="stage">
   <canvas id="view" width="1280" height="720"></canvas>
 
-  <div id="title" class="panel"><b>STARFALL PROSPECTOR</b><span>SECTOR KESTREL-7 &middot; SURVEY SHIP SS KESTREL</span></div>
+  <div id="title" class="panel"><b>STARFALL PROSPECTOR</b><span id="titleSector">SECTOR KESTREL-7 &middot; SURVEY SHIP SS KESTREL</span></div>
 
   <div id="gauges" class="panel">
     <h2>Ship Status</h2>
@@ -96,7 +118,8 @@
     <div id="cargoRow"><span>CARGO <b id="cargoText">0 / 100</b></span><span>CREDITS <b id="creditText">0</b></span></div>
     <div id="manifestRow">HOLD <b id="manifestText">hold empty</b></div>
     <div id="demandRow">DEMAND <b id="demandText">—</b></div>
-    <div id="clockRow"><span id="clockText">T+ 00:00</span><span id="surveyText">SURVEYED 0 / 14</span></div>
+    <div id="sectorRow"><span id="sectorText">KESTREL-7</span></div>
+    <div id="clockRow"><span id="clockText">T+ 00:00</span><span id="surveyText">SURVEYED 0 / 29</span></div>
   </div>
 
   <div id="objectives" class="panel">
@@ -107,9 +130,17 @@
   <div id="buttons">
     <button id="btnScan" title="Space">SCAN [Space]</button>
     <button id="btnHarvest" title="E">HARVEST [E]</button>
+    <button id="btnWarp" title="G">WARP GATE [G]</button>
     <button id="btnMap" title="M">SECTOR MAP [M]</button>
     <button id="btnSound" title="N">SOUND: ON [N]</button>
   </div>
+
+  <div id="shop" class="panel">
+    <h2>Upgrade Shop — docked</h2>
+    <ul id="shopList"></ul>
+  </div>
+
+  <div id="anomaly" class="panel"><b id="anomalyTitle"></b><span id="anomalyText"></span><div id="anomalyChoices"></div></div>
 
   <div id="log" class="panel">
     <h2>Discovery Log</h2>
@@ -121,7 +152,7 @@
     <canvas id="minimap" width="186" height="150"></canvas>
   </div>
 
-  <div id="hint" class="panel"><b>WASD / arrows</b> thrust &nbsp;&middot;&nbsp; <b>Space</b> scan &nbsp;&middot;&nbsp; <b>E</b> harvest &nbsp;&middot;&nbsp; <b>M</b> map &nbsp;&middot;&nbsp; <b>R</b> restart</div>
+  <div id="hint" class="panel"><b>WASD / arrows</b> thrust &nbsp;&middot;&nbsp; <b>Space</b> scan &nbsp;&middot;&nbsp; <b>E</b> harvest &nbsp;&middot;&nbsp; <b>G</b> warp &nbsp;&middot;&nbsp; <b>M</b> map &nbsp;&middot;&nbsp; <b>R</b> restart</div>
 
   <div id="toast"></div>
   <div id="banner"><b id="bannerTitle"></b><span id="bannerText"></span></div>

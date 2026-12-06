@@ -22,6 +22,7 @@ const KEYMAP = {
   ArrowRight: "right", KeyD: "right",
   Space: "scan",
   KeyE: "harvest",
+  KeyG: "warp",
   KeyM: "map",
   KeyN: "mute",
   KeyR: "restart",
@@ -37,6 +38,7 @@ export function bindInput(input, actions) {
     if (event.repeat) return;
     input.keys.add(name);
     if (name === "scan") { input.scanPressed = true; actions.onScan(); }
+    if (name === "warp") { actions.onWarp(); }
     if (name === "map") { input.mapPressed = true; actions.onMap(); }
     if (name === "mute") { input.mutePressed = true; actions.onMute(); }
     if (name === "restart") { input.restartPressed = true; actions.onRestart(); }
@@ -62,6 +64,7 @@ export function bindInput(input, actions) {
     el.addEventListener("click", () => { if (!up) down(); });
   };
   bindButton("btnScan", () => { input.scanPressed = true; actions.onScan(); });
+  bindButton("btnWarp", () => actions.onWarp());
   bindButton("btnHarvest",
     () => { input.btnHarvest = true; refreshAxes(input); actions.onHarvestStart(); },
     () => { input.btnHarvest = false; refreshAxes(input); actions.onHarvestEnd(); });

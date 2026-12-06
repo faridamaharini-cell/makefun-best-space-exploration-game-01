@@ -31,16 +31,18 @@ export function drawWorld(ctx, cam, game, time) {
   const h = view.height;
   ctx.clearRect(0, 0, w, h);
 
-  // Deep indigo space.
+  // Deep space — tinted by the current sector's own palette.
+  const bgColors = (game.sector && game.sector.bg) || ["#050818", "#070b26", "#0a0d2b"];
   const bg = ctx.createLinearGradient(0, 0, 0, h);
-  bg.addColorStop(0, "#050818");
-  bg.addColorStop(0.55, "#070b26");
-  bg.addColorStop(1, "#0a0d2b");
+  bg.addColorStop(0, bgColors[0]);
+  bg.addColorStop(0.55, bgColors[1]);
+  bg.addColorStop(1, bgColors[2]);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
   drawNebulae(ctx, cam, game.backdrop);
   drawStars(ctx, cam, game.backdrop, time);
+  drawAsteroidBelt(ctx, cam, game, time);
   drawHazards(ctx, cam, game);
   for (const site of game.sites) drawSite(ctx, cam, site, game, time);
   drawComet(ctx, cam, game);
@@ -141,6 +143,45 @@ function drawSite(ctx, cam, site, game, time) {
         ctx.beginPath();
         ctx.arc(p.x + r * cx, p.y + r * cy, r * cr, 0, TAU);
         ctx.fill();
+      }
+    }
+    // Each world type reads as a place of its own.
+    if (site.kind === "lava world") {
+      // Glowing cracks across the dark crust.
+      ctx.strokeStyle = `rgba(255, 180, 60, ${0.55 + 0.35 * Math.sin(time * 2)})`;
+      ctx.lineWidth = 3;
+      for (const [x1, y1, x2, y2] of [[-0.5, -0.2, 0.1, 0.3], [0.2, -0.5, 0.5, 0.1], [-0.1, 0.5, 0.45, 0.55]]) {
+        ctx.beginPath();
+        ctx.moveTo(p.x + r * x1, p.y + r * y1);
+        ctx.lineTo(p.x + r * x2, p.y + r * y2);
+        ctx.stroke();
+      }
+    } else if (site.kind === "jungle world") {
+      // Green swirls of canopy under the clouds.
+      ctx.strokeStyle = "rgba(120, 255, 140, 0.4)";
+      ctx.lineWidth = 6;
+      for (const band of [-0.3, 0.1, 0.45]) {
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y + r * band, r * 0.8, r * 0.1, 0.15, 0, TAU);
+        ctx.stroke();
+      }
+    } else if (site.kind === "dead moon") {
+      // A cratered face, grey and pitted.
+      ctx.fillStyle = "rgba(0,0,0,0.28)";
+      for (const [cx, cy, cr] of [[-0.45, -0.35, 0.13], [0.4, 0.3, 0.17], [-0.05, -0.55, 0.09], [0.5, -0.4, 0.08]]) {
+        ctx.beginPath();
+        ctx.arc(p.x + r * cx, p.y + r * cy, r * cr, 0, TAU);
+        ctx.fill();
+      }
+    } else if (site.kind === "ice world" || site.kind === "rogue ice planet") {
+      // White pressure ridges across the shell.
+      ctx.strokeStyle = "rgba(255,255,255,0.5)";
+      ctx.lineWidth = 2;
+      for (const [x1, y1, x2, y2] of [[-0.7, 0.1, 0.6, -0.3], [-0.4, 0.6, 0.5, 0.4]]) {
+        ctx.beginPath();
+        ctx.moveTo(p.x + r * x1, p.y + r * y1);
+        ctx.lineTo(p.x + r * x2, p.y + r * y2);
+        ctx.stroke();
       }
     }
     // Atmosphere rim.
@@ -279,6 +320,44 @@ function drawWreckField(ctx, p, r, site, time) {
 }
 
 function drawAnomaly(ctx, p, r, site, time) {
+  if (site.anomalyType === "black-hole") {
+    // A black core ringed in fire, slowly eating the light.
+    const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+    g.addColorStop(0, "rgba(0,0,0,1)");
+    g.addColorStop(0.45, "rgba(20,2,0,1)");
+    g.addColorStop(0.55, `rgba(255, 140, 60, ${0.7 + 0.3 * Math.sin(time * 2)})`);
+    g.addColorStop(1, "rgba(201, 58, 30, 0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 200, 120, 0.8)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, r * 1.4, r * 0.3, -0.3 + Math.sin(time * 0.3) * 0.05, 0, TAU);
+    ctx.stroke();
+    return;
+  }
+  if (site.anomalyType === "wormhole") {
+    // A blue spiral mouth, turning slowly.
+    for (let i = 0; i < 4; i++) {
+      const frac = ((time * 0.25 + i / 4) % 1);
+      const rr = r * (0.2 + 0.8 * frac);
+      ctx.strokeStyle = `rgba(159, 216, 255, ${0.8 * (1 - frac)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, rr, time + i, time + i + 4.2, false);
+      ctx.stroke();
+    }
+    const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 0.35);
+    g.addColorStop(0, "rgba(220, 240, 255, 0.95)");
+    g.addColorStop(1, "rgba(61, 122, 201, 0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r * 0.35, 0, TAU);
+    ctx.fill();
+    return;
+  }
   // A signal that sings back: concentric pink rings breathing in
   // and out, with a bright core that never sits still.
   for (let i = 0; i < 3; i++) {
@@ -319,6 +398,28 @@ function drawTrail(ctx, cam, game) {
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
+  }
+}
+
+// A sparse asteroid belt circling the sector's heart: drifting rocks
+// the ship threads between, so the space between sites is not empty.
+function drawAsteroidBelt(ctx, cam, game, time) {
+  const cx = 2000;
+  const cy = 1600;
+  const beltR = 950;
+  const rand = mulberryFrom(`belt-${game.sector ? game.sector.id : "kestrel-7"}`);
+  ctx.fillStyle = "rgba(190, 175, 140, 0.55)";
+  for (let i = 0; i < 60; i++) {
+    const a = rand() * TAU;
+    const d = beltR + (rand() - 0.5) * 260;
+    const wob = Math.sin(time * 0.15 + i) * 3;
+    const x = cx + Math.cos(a) * d + wob;
+    const y = cy + Math.sin(a) * d * 0.82;
+    const p = toScreen(cam, x, y);
+    if (p.x < -8 || p.x > cam.view.width + 8 || p.y < -8 || p.y > cam.view.height + 8) continue;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 1.5 + rand() * 3, 0, TAU);
+    ctx.fill();
   }
 }
 
@@ -515,7 +616,7 @@ function drawScanRing(ctx, cam, ship) {
   if (ship.scanPulse <= 0) return;
   const p = toScreen(cam, ship.x, ship.y);
   const frac = 1 - ship.scanPulse / ship.scanPulseMax;
-  const radius = 40 + frac * 620;
+  const radius = 40 + frac * (ship.scanRange || 620);
   const alpha = Math.max(0, 1 - frac);
   ctx.strokeStyle = `rgba(63, 217, 194, ${0.85 * alpha})`;
   ctx.lineWidth = 3;

@@ -10,6 +10,25 @@ export const CARGO_MAX = 100;
 export const FUEL_MAX = 100;
 export const HULL_MAX = 100;
 
+// The upgrade shop at any station: spend credits, keep the effect for
+// the whole run. Each upgrade is bought once.
+export const UPGRADES = [
+  { id: "tank",    title: "Big Fuel Tank",   detail: "+50 max fuel",        cost: 300, apply: (s) => { s.fuelMax += 50; s.fuel = s.fuelMax; } },
+  { id: "hold",    title: "Deep Cargo Hold", detail: "+60 cargo space",     cost: 350, apply: (s) => { s.cargoMax += 60; } },
+  { id: "engine",  title: "Ion Engine Mk II", detail: "+30% thrust & speed", cost: 450, apply: (s) => { s.engineMult = 1.3; } },
+  { id: "scanner", title: "Long-Range Scanner", detail: "+300 scan range", cost: 250, apply: (s) => { s.scanRange += 300; } },
+];
+
+export function buyUpgrade(ship, id) {
+  const up = UPGRADES.find((u) => u.id === id);
+  if (!up || ship.upgrades.has(id)) return null;
+  if (ship.credits < up.cost) return null;
+  ship.credits -= up.cost;
+  ship.upgrades.add(id);
+  up.apply(ship);
+  return up;
+}
+
 export function createShip() {
   return {
     x: 2000, y: 1780,          // parked just off Kestrel's Rest
@@ -17,6 +36,11 @@ export function createShip() {
     angle: -Math.PI / 2,       // nose up
     thrusting: false,
     fuel: FUEL_MAX,
+    fuelMax: FUEL_MAX,
+    cargoMax: CARGO_MAX,
+    scanRange: SCAN_RANGE,
+    engineMult: 1,
+    upgrades: new Set(),
     hull: HULL_MAX,
     cargo: {},                 // resource id -> amount
     cargoUsed: 0,
@@ -43,10 +67,12 @@ export function cargoValue(ship) {
 }
 
 // True when the ship is close enough to a site to work on it.
-export function nearestSite(ship, maxDist) {
+// `sites` defaults to the home sector; pass the current sector's.
+export function nearestSite(ship, maxDist, sites) {
+  const list = sites || SITES;
   let best = null;
   let bestD = maxDist;
-  for (const site of SITES) {
+  for (const site of list) {
     const dx = site.x - ship.x;
     const dy = site.y - ship.y;
     const d = Math.hypot(dx, dy) - site.radius;
@@ -57,15 +83,17 @@ export function nearestSite(ship, maxDist) {
 
 // Scan: reveal every unscanned site inside the ring and log what it is.
 // Returns the list of sites this scan newly revealed.
-export function fireScan(ship, surveyed) {
+export function fireScan(ship, surveyed, sites) {
   if (ship.scanCooldown > 0) return [];
   ship.scanCooldown = SCAN_COOLDOWN;
   ship.scanPulse = 1.1;
   ship.scanPulseMax = 1.1;
+  const list = sites || SITES;
+  const range = ship.scanRange || SCAN_RANGE;
   const found = [];
-  for (const site of SITES) {
+  for (const site of list) {
     const d = Math.hypot(site.x - ship.x, site.y - ship.y);
-    if (d <= SCAN_RANGE + site.radius && !surveyed.has(site.id)) {
+    if (d <= range + site.radius && !surveyed.has(site.id)) {
       surveyed.add(site.id);
       found.push(site);
     }
@@ -79,7 +107,7 @@ export function harvestTick(ship, site, dt) {
   if (!site || !site.resource) return null;
   if (site.depleted) return null;
   const rate = 7; // units per second
-  const room = CARGO_MAX - ship.cargoUsed;
+  const room = (ship.cargoMax || CARGO_MAX) - ship.cargoUsed;
   if (room <= 0) return { amount: 0, full: true };
   const take = Math.min(rate * dt, site.remaining, room);
   if (take <= 0) return null;
@@ -104,7 +132,7 @@ export function sellCargo(ship) {
 export function refuelTick(ship, dt, fast) {
   const rate = fast ? 26 : 8;
   const before = ship.fuel;
-  ship.fuel = Math.min(FUEL_MAX, ship.fuel + rate * dt);
+  ship.fuel = Math.min(ship.fuelMax || FUEL_MAX, ship.fuel + rate * dt);
   return ship.fuel - before;
 }
 

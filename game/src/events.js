@@ -22,18 +22,29 @@ export function demandName(elapsed) {
 }
 
 // What the hold is worth at the station right now, with the demand
-// bonus applied to the wanted resource. Returns the credit value and
+// bonus applied to the wanted resource and the sector's own buyer
+// paying extra for its local resource. Returns the credit value and
 // the per-resource amounts sold, for the log line.
-export function saleValue(ship, demandRes) {
+export function saleValue(ship, demandRes, sector) {
   let total = 0;
   const sold = {};
   for (const [res, amount] of Object.entries(ship.cargo)) {
     if (amount <= 0) continue;
-    const mult = res === demandRes ? DEMAND_MULT : 1;
+    let mult = res === demandRes ? DEMAND_MULT : 1;
+    if (sector && res === sector.bonus) mult *= sector.bonusMult;
     total += amount * RESOURCES[res].value * mult;
     sold[res] = amount;
   }
   return { total, sold };
+}
+
+// The best price on the chart right now: which resource, where, and
+// at what multiple — so the log can hint the next profitable run.
+export function bestPriceHint(demandRes, sector) {
+  const lines = [];
+  if (sector) lines.push(`${sector.name} pays ×${sector.bonusMult} on ${RESOURCES[sector.bonus].name}`);
+  lines.push(`${RESOURCES[demandRes].name} pays ×${DEMAND_MULT} everywhere`);
+  return lines.join(" · ");
 }
 
 // Comet showers: one crosses the sector every 60 s and lasts 8 s.

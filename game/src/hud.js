@@ -1,10 +1,11 @@
 // hud.js — the DOM interface: gauges, cargo manifest, credits, the
 // sector clock, the mission tracker, the discovery log and the
 // minimap. The canvas draws the world; this file talks to the player.
-import { RESOURCES, SITES, WORLD } from "./sector.js";
-import { CARGO_MAX } from "./ship.js";
+import { RESOURCES, SITES, TOTAL_SITES, WORLD } from "./sector.js";
+import { CARGO_MAX, UPGRADES } from "./ship.js";
 import { missionStates, allMissionsDone } from "./missions.js";
 import { demandName, DEMAND_MULT } from "./events.js";
+import { ANOMALY_TYPES } from "./anomalies.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -32,20 +33,25 @@ export function updateHud(game) {
   const hull = Math.max(0, Math.round(ship.hull));
   setText("fuelText", String(fuel));
   setText("hullText", String(hull));
-  $("fuelBar").style.width = `${fuel}%`;
+  $("fuelBar").style.width = `${Math.min(100, (fuel / (ship.fuelMax || 100)) * 100)}%`;
   $("hullBar").style.width = `${hull}%`;
   $("fuelBar").style.background = fuel < 25
     ? "linear-gradient(90deg,#c92e2e,#ff7a4e)"
     : "linear-gradient(90deg,#e07b39,#f2c14e)";
-  setText("cargoText", `${Math.floor(ship.cargoUsed)} / ${CARGO_MAX}`);
+  setText("cargoText", `${Math.floor(ship.cargoUsed)} / ${ship.cargoMax || CARGO_MAX}`);
   setText("creditText", String(Math.floor(ship.credits)));
   setText("manifestText", cargoSummary(ship));
   setText("demandText", `${demandName(game.elapsed)} ×${DEMAND_MULT}`);
+  if (game.sector) {
+    setText("sectorText", `${game.sector.name.toUpperCase()} · ${game.sector.bonusBlurb}`);
+    setText("titleSector", `SECTOR ${game.sector.name.toUpperCase()} · SURVEY SHIP SS KESTREL`);
+  }
   const mins = Math.floor(game.elapsed / 60);
   const secs = Math.floor(game.elapsed % 60);
   setText("clockText", `T+ ${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`);
-  setText("surveyText", `SURVEYED ${game.surveyed.size} / ${SITES.length}`);
+  setText("surveyText", `SURVEYED ${game.surveyed.size} / ${TOTAL_SITES}`);
   updateObjectives(game);
+  updateShop(game);
   drawMinimap(game);
 }
 
@@ -118,6 +124,59 @@ export function showBanner(title, text, sticky) {
 
 export function hideBanner() {
   $("banner").style.display = "none";
+}
+
+// The upgrade shop: visible only while docked at a station. Each row
+// is a real purchase — credits leave, the ship's numbers change, and
+// the row flips to OWNED.
+export function updateShop(game) {
+  const panel = $("shop");
+  if (!panel) return;
+  const docked = game.ship.docked;
+  panel.style.display = docked ? "block" : "none";
+  if (!docked) return;
+  const list = $("shopList");
+  list.innerHTML = "";
+  for (const up of UPGRADES) {
+    const owned = game.ship.upgrades.has(up.id);
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent = `${up.title} — ${up.detail}`;
+    const btn = document.createElement("button");
+    btn.textContent = owned ? "OWNED" : `${up.cost}cr`;
+    btn.disabled = owned || game.ship.credits < up.cost;
+    btn.addEventListener("click", () => {
+      if (game.onBuyUpgrade) game.onBuyUpgrade(up.id);
+    });
+    li.append(name, document.createTextNode(" "), btn);
+    list.appendChild(li);
+  }
+}
+
+// Anomaly choice popup: two real options, each with a consequence.
+// The game pauses its autopilot while the player decides; the choice
+// handler is set by main.js.
+export function showAnomaly(site, onChoice) {
+  const type = ANOMALY_TYPES[site.anomalyType || "alien-signal"] || ANOMALY_TYPES["alien-signal"];
+  $("anomalyTitle").textContent = type.title;
+  $("anomalyText").textContent = `${site.name}: ${type.text}`;
+  const box = $("anomalyChoices");
+  box.innerHTML = "";
+  for (const choice of type.choices) {
+    const btn = document.createElement("button");
+    btn.textContent = `${choice.label} — ${choice.detail}`;
+    btn.addEventListener("click", () => {
+      hideAnomaly();
+      onChoice(site, choice);
+    });
+    box.appendChild(btn);
+  }
+  $("anomaly").style.display = "block";
+}
+
+export function hideAnomaly() {
+  const el = $("anomaly");
+  if (el) el.style.display = "none";
 }
 
 // Minimap: the whole sector at a glance — sites as dots, the ship as a

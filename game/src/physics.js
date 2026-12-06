@@ -12,8 +12,9 @@ export const TURN_RATE = 3.4;   // rad/s
 // pushes along it. Returns nothing; mutates the ship in place.
 export function stepShip(ship, input, dt) {
   ship.angle += input.turn * TURN_RATE * dt;
-  const ax = Math.cos(ship.angle) * THRUST * input.thrust;
-  const ay = Math.sin(ship.angle) * THRUST * input.thrust;
+  const mult = ship.engineMult || 1;
+  const ax = Math.cos(ship.angle) * THRUST * mult * input.thrust;
+  const ay = Math.sin(ship.angle) * THRUST * mult * input.thrust;
   ship.vx += ax * dt;
   ship.vy += ay * dt;
 
@@ -22,9 +23,10 @@ export function stepShip(ship, input, dt) {
   ship.vy *= drag;
 
   const speed = Math.hypot(ship.vx, ship.vy);
-  if (speed > MAX_SPEED) {
-    ship.vx = (ship.vx / speed) * MAX_SPEED;
-    ship.vy = (ship.vy / speed) * MAX_SPEED;
+  const maxSpeed = MAX_SPEED * mult;
+  if (speed > maxSpeed) {
+    ship.vx = (ship.vx / speed) * maxSpeed;
+    ship.vy = (ship.vy / speed) * maxSpeed;
   }
 
   ship.x += ship.vx * dt;
@@ -65,9 +67,10 @@ export function collideSites(ship, sites) {
 }
 
 // Hazard damage for this tick. Returns { hazard, dps } or null.
-export function hazardTick(ship, dt, flareActive) {
+export function hazardTick(ship, dt, flareActive, hazards) {
+  const list = hazards || HAZARDS;
   let hurt = null;
-  for (const h of HAZARDS) {
+  for (const h of list) {
     const d = Math.hypot(ship.x - h.x, ship.y - h.y);
     if (d < h.radius) {
       ship.hull = Math.max(0, ship.hull - h.dps * dt);
